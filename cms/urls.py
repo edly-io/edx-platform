@@ -14,7 +14,6 @@ from auth_backends.urls import oauth2_urlpatterns
 from edx_api_doc_tools import make_docs_urls
 
 import openedx.core.djangoapps.common_views.xblock
-import openedx.core.djangoapps.debug.views
 import openedx.core.djangoapps.lang_pref.views
 from cms.djangoapps.contentstore import toggles
 from cms.djangoapps.contentstore import views as contentstore_views
@@ -307,10 +306,6 @@ if settings.DEBUG:
 if 'debug_toolbar' in settings.INSTALLED_APPS:
     import debug_toolbar
     urlpatterns.append(path('__debug__/', include(debug_toolbar.urls)))
-
-# UX reference templates
-urlpatterns.append(path('template/<path:template>', openedx.core.djangoapps.debug.views.show_reference_template,
-                        name='openedx.core.djangoapps.debug.views.show_reference_template'))
 
 urlpatterns.append(
     path('api/learning_sequences/', include(
