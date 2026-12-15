@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, Mock, call, patch
 import ddt
 import pytest
 from django.apps import apps
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from freezegun import freeze_time
 from meilisearch.errors import MeilisearchApiError, MeilisearchError
 from opaque_keys.edx.keys import CourseKey, UsageKey
@@ -1599,3 +1599,29 @@ class TestSearchApi(ModuleStoreTestCase):
         api.delete_library_docs_from_course_index()
 
         mock_meilisearch.return_value.index.assert_not_called()
+
+
+@skip_unless_cms
+@patch("openedx.core.djangoapps.content.search.api._MEILI_API_KEY_UID", None)
+@patch("openedx.core.djangoapps.content.search.api._get_meilisearch_client")
+class TestMeiliApiKeyUid(SimpleTestCase):
+    """
+    Tests for finding the UID of the Meilisearch API key.
+    """
+
+    @override_settings(MEILISEARCH_API_KEY_UID="configured-uid")
+    def test_uses_configured_uid(self, mock_client):
+        """
+        A configured UID is used without asking Meilisearch, which refuses GET /keys to index-scoped keys.
+        """
+        assert api._get_meili_api_key_uid() == "configured-uid"
+        mock_client.assert_not_called()
+
+    @override_settings(MEILISEARCH_API_KEY_UID=None)
+    def test_asks_meilisearch_without_configured_uid(self, mock_client):
+        """
+        Without a configured UID, the UID is looked up from the API key.
+        """
+        mock_client.return_value.get_key.return_value.uid = "server-uid"
+        assert api._get_meili_api_key_uid() == "server-uid"
+        mock_client.return_value.get_key.assert_called_once_with("devkey")
