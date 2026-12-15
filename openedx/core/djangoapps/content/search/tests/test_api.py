@@ -1614,7 +1614,7 @@ class TestMeiliApiKeyUid(SimpleTestCase):
         """
         A configured UID is used without asking Meilisearch, which refuses GET /keys to index-scoped keys.
         """
-        assert api._get_meili_api_key_uid() == "configured-uid"
+        assert api._get_meili_api_key_uid() == "configured-uid"  # pylint: disable=protected-access
         mock_client.assert_not_called()
 
     @override_settings(MEILISEARCH_API_KEY_UID=None)
@@ -1623,5 +1623,5 @@ class TestMeiliApiKeyUid(SimpleTestCase):
         Without a configured UID, the UID is looked up from the API key.
         """
         mock_client.return_value.get_key.return_value.uid = "server-uid"
-        assert api._get_meili_api_key_uid() == "server-uid"
+        assert api._get_meili_api_key_uid() == "server-uid"  # pylint: disable=protected-access
         mock_client.return_value.get_key.assert_called_once_with("devkey")
