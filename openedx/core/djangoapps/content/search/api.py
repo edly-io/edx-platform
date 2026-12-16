@@ -161,7 +161,10 @@ def _get_meili_api_key_uid():
     """
     global _MEILI_API_KEY_UID  # pylint: disable=global-statement
     if _MEILI_API_KEY_UID is None:
-        _MEILI_API_KEY_UID = _get_meilisearch_client().get_key(settings.MEILISEARCH_API_KEY).uid
+        _MEILI_API_KEY_UID = (
+            settings.MEILISEARCH_API_KEY_UID
+            or _get_meilisearch_client().get_key(settings.MEILISEARCH_API_KEY).uid
+        )
     return _MEILI_API_KEY_UID
 
 

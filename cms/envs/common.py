@@ -1294,6 +1294,9 @@ MEILISEARCH_PUBLIC_URL = "http://meilisearch.example.com"
 # See https://www.meilisearch.com/docs/learn/security/tenant_tokens
 MEILISEARCH_INDEX_PREFIX = ""
 MEILISEARCH_API_KEY = "devkey"
+# UID of MEILISEARCH_API_KEY. When set, Studio uses it instead of asking Meilisearch for it: since
+# v1.59 Meilisearch refuses GET /keys to a key limited to some indexes (like "tutor_*").
+MEILISEARCH_API_KEY_UID = None
 
 # .. setting_name: LIBRARY_ENABLED_BLOCKS
 # .. setting_default: ['problem', 'video', 'html', 'drag-and-drop-v2']
