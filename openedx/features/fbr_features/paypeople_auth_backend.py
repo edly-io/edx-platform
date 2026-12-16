@@ -6,6 +6,9 @@ from social_core.backends.oauth import BaseOAuth2
 
 log = logging.getLogger(__name__)
 
+# Fail fast when PayPeople is unreachable instead of hanging the login request.
+PAYPEOPLE_REQUEST_TIMEOUT_SECONDS = 10
+
 
 class PayPeopleClient:
     """
@@ -44,7 +47,7 @@ class PayPeopleClient:
 
         log.info("PayPeople REQUEST [%s] %s (retried=%s)", method, url, retried)
 
-        response = self.session.request(method, url, **kwargs)
+        response = self.session.request(method, url, timeout=PAYPEOPLE_REQUEST_TIMEOUT_SECONDS, **kwargs)
 
         log.info("PayPeople RESPONSE status: %s", response.status_code)
         log.info("PayPeople RESPONSE reason: %s", response.reason)
@@ -71,7 +74,8 @@ class PayPeopleClient:
             url      = f"{self.base_url}/accounts/RefreshToken"
             response = self.session.post(
                 url,
-                data=json.dumps({"Token": self.token})
+                data=json.dumps({"Token": self.token}),
+                timeout=PAYPEOPLE_REQUEST_TIMEOUT_SECONDS,
             )
             response.raise_for_status()
             data = response.json()
@@ -119,15 +123,14 @@ class PayPeopleOAuth2(BaseOAuth2):
     def auth_params(self, state=None, *args, **kwargs):
         params = super().auth_params(state=state, *args, **kwargs)
         params['scope']  = 'openid'
-        params['origin'] = 'paypeople.app'
+        # PayPeople keeps redirect_uri only when origin is the caller's own host.
+        params['origin'] = self.strategy.request.get_host()
         if state:
             params['state'] = state
         return params
 
     def auth_complete_params(self, state=None):
-        code = self.data.get('code')
-        log.info("=== PayPeople Auth Code received: %s ===", code)
-        return {'Token': code}
+        return {'Token': self.data.get('code')}
 
     def process_error(self, data):
         if data.get('IsSuccess') is False:
@@ -142,16 +145,13 @@ class PayPeopleOAuth2(BaseOAuth2):
         raw_code = self.data.get('code', '')
         code     = raw_code.replace(' ', '+')
 
-        log.info("=== PayPeople Fixed code: %s ===", code)
-
         token_response = self.get_json(
             self.ACCESS_TOKEN_URL,
             method='POST',
             data=json.dumps({'Token': code}),
-            headers={'Content-Type': 'application/json'}
+            headers={'Content-Type': 'application/json'},
+            timeout=PAYPEOPLE_REQUEST_TIMEOUT_SECONDS,
         )
-
-        log.info("=== PayPeople Token Response: %s ===", token_response)
 
         result_set   = token_response.get('ResultSet', {})
         access_token = result_set.get('Token')
@@ -159,8 +159,6 @@ class PayPeopleOAuth2(BaseOAuth2):
         if not access_token:
             log.error("=== PayPeople: No access token in ResultSet: %s ===", result_set)
             raise Exception("PayPeople: No access token in response")
-
-        log.info("=== PayPeople Extracted access_token: %s ===", access_token)
 
         # Fetch employees using the token from SSO
         self._fetch_and_log_employees(
@@ -206,7 +204,6 @@ class PayPeopleOAuth2(BaseOAuth2):
             log.error("=== PayPeople Employee fetch failed: %s ===", e)
 
     def get_user_details(self, response):
-        log.info("=== PayPeople GET USER DETAILS: %s ===", response)
         return {
             'username':   str(int(response.get('EmployeeID', 0))),
             'email':      response.get('Email', ''),
@@ -216,8 +213,6 @@ class PayPeopleOAuth2(BaseOAuth2):
         }
 
     def user_data(self, access_token, *args, **kwargs):
-        log.info("=== PayPeople USER DATA REQUEST, token: %s ===", access_token)
-
         response = kwargs.get('response', {})
         if response.get('EmployeeID') or response.get('UserID'):
             log.info("=== PayPeople Using user data from token response ===")
@@ -229,7 +224,8 @@ class PayPeopleOAuth2(BaseOAuth2):
             headers={
                 'Authorization': f'Bearer {access_token}',
                 'Content-Type':  'application/json'
-            }
+            },
+            timeout=PAYPEOPLE_REQUEST_TIMEOUT_SECONDS,
         )
         log.info("=== PayPeople USER INFO RESPONSE: %s ===", data)
         return data
