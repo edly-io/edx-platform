@@ -5,9 +5,9 @@ Tests that the installed edx-bulk-grades views require gradebook access.
 from unittest.mock import patch
 
 import ddt
+import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
-from edly_features_app.roles import GlobalCourseCreatorRole
 
 from common.djangoapps.student.roles import (
     CourseDataResearcherRole,
@@ -19,6 +19,8 @@ from common.djangoapps.student.roles import (
 from common.djangoapps.student.tests.factories import UserFactory
 from xmodule.modulestore.tests.django_utils import SharedModuleStoreTestCase
 from xmodule.modulestore.tests.factories import CourseFactory
+
+GlobalCourseCreatorRole = pytest.importorskip('edly_features_app.roles').GlobalCourseCreatorRole
 
 PASSWORD = 'Password1234'
 
