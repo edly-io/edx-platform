@@ -120,6 +120,12 @@ class PayPeopleOAuth2(BaseOAuth2):
     REDIRECT_STATE      = False
     STATE_PARAMETER     = True
 
+    def setting(self, name, default=None):
+        # social-core takes its HTTP timeout from this setting, not from get_json() arguments.
+        if name == 'REQUESTS_TIMEOUT':
+            return super().setting(name, PAYPEOPLE_REQUEST_TIMEOUT_SECONDS)
+        return super().setting(name, default)
+
     def auth_params(self, state=None, *args, **kwargs):
         params = super().auth_params(state=state, *args, **kwargs)
         params['scope']  = 'openid'
@@ -150,7 +156,6 @@ class PayPeopleOAuth2(BaseOAuth2):
             method='POST',
             data=json.dumps({'Token': code}),
             headers={'Content-Type': 'application/json'},
-            timeout=PAYPEOPLE_REQUEST_TIMEOUT_SECONDS,
         )
 
         result_set   = token_response.get('ResultSet', {})
@@ -225,7 +230,6 @@ class PayPeopleOAuth2(BaseOAuth2):
                 'Authorization': f'Bearer {access_token}',
                 'Content-Type':  'application/json'
             },
-            timeout=PAYPEOPLE_REQUEST_TIMEOUT_SECONDS,
         )
         log.info("=== PayPeople USER INFO RESPONSE: %s ===", data)
         return data
