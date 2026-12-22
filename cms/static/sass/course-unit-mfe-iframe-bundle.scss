@@ -526,7 +526,7 @@ body,
       }
     }
 
-    // EDLYCUSTOM: leave room for action buttons on the tabs container so the steps panel keeps bottom: 0
+    // EDLYCUSTOM: keep ORA steps panel at bottom: 0; drop when openedx/openedx-platform#39520 lands
     #openassessment-editor .openassessment_editor_content_and_tabs {
       height: calc(100% - 70px);
     }
