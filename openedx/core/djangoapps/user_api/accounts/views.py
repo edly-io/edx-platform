@@ -69,6 +69,7 @@ from openedx.core.djangoapps.user_api.accounts.image_helpers import get_profile_
 from openedx.core.djangoapps.user_api.accounts.utils import handle_retirement_cancellation
 from openedx.core.djangoapps.user_authn.cookies import delete_logged_in_cookies
 from openedx.core.djangoapps.user_authn.exceptions import AuthFailedError
+from openedx.core.djangolib.oauth2_retirement_utils import retire_dot_oauth2_models
 from openedx.core.lib.api.authentication import BearerAuthentication, BearerAuthenticationAllowInactiveUser
 from openedx.core.lib.api.parsers import MergePatchParser
 
@@ -298,7 +299,6 @@ class AccountViewSet(ViewSet):
         If the user makes the request for her own account, or makes a request for another account and has "is_staff" access, an HTTP 200 "OK" response is returned. The response contains the following values.
 
         * `id`: numerical lms user id in db
-        * `activation_key`: auto-genrated activation key when signed up via email
         * `bio`: null or textual representation of user biographical information ("about me").
         * `country`: An ISO 3166 country code or null.
         * `date_joined`: The date the account was created, in the string format provided by datetime. For example, "2014-08-26T17:52:11Z".
@@ -500,11 +500,17 @@ class AccountDeactivationView(APIView):
         """
         POST /api/user/v1/accounts/{username}/deactivate/
 
-        Marks the user as having no password set for deactivation purposes.
+        Marks the user as having no password set for deactivation purposes,
+        and deletes the OAuth2 applications and tokens that belong to the user.
         """
         user = User.objects.get(username=username)
         segment.identify(user.id, {"is_disabled": "true"})
         _set_unusable_password(user)
+        # Revoke the user's OAuth2 applications and tokens so a deactivated account
+        # cannot retain API access through an existing token. This matches the other
+        # deactivation paths (support tooling and self-service account deletion),
+        # which both call retire_dot_oauth2_models.
+        retire_dot_oauth2_models(user)
         return Response(get_account_settings(request, [username])[0])
 
 
