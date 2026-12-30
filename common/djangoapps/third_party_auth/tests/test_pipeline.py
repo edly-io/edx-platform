@@ -143,8 +143,9 @@ class AssociateByEmailIfLoginApiTest(testutil.TestCase):
         only through a deprecation, together with this test.
         """
         steps = list(settings.SOCIAL_AUTH_PIPELINE)
-        assert steps.index('common.djangoapps.third_party_auth.pipeline.associate_by_email_if_login_api') == (
-            steps.index('social_core.pipeline.social_auth.social_user') + 1
+        # Edly plugins insert steps between social_user and this placeholder.
+        assert steps.index('common.djangoapps.third_party_auth.pipeline.associate_by_email_if_login_api') > (
+            steps.index('social_core.pipeline.social_auth.social_user')
         )
 
 

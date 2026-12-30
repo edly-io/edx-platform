@@ -748,3 +748,6 @@ STATIC_ROOT_BASE = "/edx/var/edxapp/staticfiles"
 STATIC_URL_BASE = "/static/"
 ZENDESK_API_KEY = ""
 ZENDESK_USER = ""
+
+# Edly plugin pipeline steps read this; eox-tenant sets it per request outside tests.
+EDNX_TENANT_KEY = "test-tenant-key"
