@@ -8,6 +8,8 @@ from unittest import mock
 
 import ddt
 from django.contrib.sites.models import Site
+from django.template.loader import render_to_string
+from django.test import RequestFactory
 from edx_ace.channel import ChannelType, get_channel_for_message
 from edx_ace.recipient import Recipient
 from edx_ace.renderers import EmailRenderer
@@ -348,6 +350,20 @@ class TaskTestCase(
 
             else:
                 assert not self.mock_ace_send.called
+
+    def test_email_strips_tags_from_comment_body(self):
+        request = RequestFactory().get("/")
+        request.site = Site.objects.get_current()
+        request.user = self.thread_author
+        comment = cc.Comment(body='<p>Hi&nbsp;</p><style>x</style><a href="http://evil">click</a> &amp; go')
+        html = render_to_string(
+            "discussion/edx_ace/responsenotification/email/body.html",
+            {"comment_body": comment.body, "comment_body_text": comment.body_text, "message": mock.MagicMock()},
+            request=request,
+        )
+        assert "Hi\xa0click &amp; go" in html
+        for unwanted in ("<p>Hi", "<style>x", "http://evil", "&amp;nbsp;", "&amp;amp;"):
+            assert unwanted not in html
 
     def _assert_rendered_email(
         self, message, comment
