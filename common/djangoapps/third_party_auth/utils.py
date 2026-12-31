@@ -8,7 +8,7 @@ from uuid import UUID
 
 import dateutil.parser
 import pytz
-import requests
+from django.conf import settings
 from django.contrib.auth.models import User  # lint-amnesty, pylint: disable=imported-auth-user
 from django.utils.timezone import now
 from enterprise.models import EnterpriseCustomerIdentityProvider, EnterpriseCustomerUser
@@ -23,6 +23,7 @@ from common.djangoapps.student.models import (
 
 from common.djangoapps.third_party_auth.models import OAuth2ProviderConfig, SAMLProviderData
 from openedx.core.djangolib.markup import Text
+from openedx.core.lib.url_utils import UnsafeURLError, safe_get, validate_safe_url
 
 from . import provider
 
@@ -30,10 +31,80 @@ SAML_XML_NS = 'urn:oasis:names:tc:SAML:2.0:metadata'  # The SAML Metadata XML na
 
 log = logging.getLogger(__name__)
 
+# safe_get follows redirects itself so that it can validate each hop. This is
+# the same number requests uses; it is more than any IdP needs, the point is
+# only that there is a limit.
+SAML_METADATA_MAX_REDIRECTS = 30
+
 
 class MetadataParseError(Exception):
     """ An error occurred while parsing the SAML metadata from an IdP """
     pass  # lint-amnesty, pylint: disable=unnecessary-pass
+
+
+class SAMLMetadataURLError(UnsafeURLError):
+    """ A SAML metadata URL failed security validation """
+    pass  # lint-amnesty, pylint: disable=unnecessary-pass
+
+
+def _saml_metadata_url_error(error):
+    """
+    Wrap an UnsafeURLError from url_utils as a SAMLMetadataURLError that names the setting.
+    """
+    message = f"SAML metadata {error}"
+    if error.reason == 'private':
+        message += " Set SAML_METADATA_URL_ALLOW_PRIVATE_IPS = True in Django settings to allow this."
+    return SAMLMetadataURLError(message, reason=error.reason)
+
+
+def validate_saml_metadata_url(url):
+    """
+    Validate that a SAML metadata URL is safe to fetch.
+
+    Enforces HTTPS and applies the checks in
+    ``openedx.core.lib.url_utils.validate_safe_url``: loopback, link-local,
+    reserved, unspecified, multicast and cloud metadata addresses are blocked,
+    and hostnames are resolved and every address checked.
+
+    Private IP ranges (RFC 1918: 10.x, 172.16.x, 192.168.x) are also blocked by
+    default, since most Open edX deployments fetch SAML metadata from public IdPs.
+    Operators running in a private network where the SAML IdP has a private IP can
+    opt out by setting SAML_METADATA_URL_ALLOW_PRIVATE_IPS = True in Django settings.
+
+    This only checks one URL. Use fetch_saml_metadata_response to fetch, which
+    also checks every redirect.
+
+    Raises SAMLMetadataURLError if the URL fails validation.
+    """
+    try:
+        validate_safe_url(
+            url,
+            require_https=True,
+            allow_private_ips=settings.SAML_METADATA_URL_ALLOW_PRIVATE_IPS,
+        )
+    except UnsafeURLError as error:
+        raise _saml_metadata_url_error(error) from error
+
+
+def fetch_saml_metadata_response(url):
+    """
+    Fetch a SAML metadata URL, validating it and every redirect it follows.
+
+    Raises SAMLMetadataURLError if any URL fails validation or there are too
+    many redirects, and the requests exceptions for network errors. The caller
+    checks the status of the returned response.
+    """
+    try:
+        return safe_get(
+            url,
+            require_https=True,
+            allow_private_ips=settings.SAML_METADATA_URL_ALLOW_PRIVATE_IPS,
+            max_redirects=SAML_METADATA_MAX_REDIRECTS,
+            timeout=30,
+            verify=True,
+        )
+    except UnsafeURLError as error:
+        raise _saml_metadata_url_error(error) from error
 
 
 def fetch_metadata_xml(url):
@@ -43,9 +114,8 @@ def fetch_metadata_xml(url):
     """
     try:
         log.info("Fetching %s", url)
-        if not url.lower().startswith('https'):
-            log.warning("This SAML metadata URL is not secure! It should use HTTPS. (%s)", url)
-        response = requests.get(url, verify=True)  # May raise HTTPError or SSLError or ConnectionError
+        # Validates the URL and every redirect. May raise SAMLMetadataURLError, SSLError or ConnectionError
+        response = fetch_saml_metadata_response(url)
         response.raise_for_status()  # May raise an HTTPError
 
         try:
@@ -55,13 +125,15 @@ def fetch_metadata_xml(url):
             raise
         # TODO: Can use OneLogin_Saml2_Utils to validate signed XML if anyone is using that
         return xml
-    except (exceptions.SSLError, exceptions.HTTPError, exceptions.RequestException, MetadataParseError) as error:
+    except (exceptions.SSLError, exceptions.HTTPError, exceptions.RequestException,
+            MetadataParseError, SAMLMetadataURLError) as error:
         # Catch and process exception in case of errors during fetching and processing saml metadata.
         # Here is a description of each exception.
         # SSLError is raised in case of errors caused by SSL (e.g. SSL cer verification failure etc.)
         # HTTPError is raised in case of unexpected status code (e.g. 500 error etc.)
         # RequestException is the base exception for any request related error that "requests" lib raises.
         # MetadataParseError is raised if there is error in the fetched meta data (e.g. missing @entityID etc.)
+        # SAMLMetadataURLError is raised if the URL fails security validation.
         log.exception(str(error), exc_info=error)
         raise error
     except etree.XMLSyntaxError as error:
