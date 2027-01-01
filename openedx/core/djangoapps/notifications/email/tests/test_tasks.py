@@ -6,6 +6,8 @@ import ddt
 
 from unittest.mock import patch
 
+from django.template.loader import render_to_string
+
 from edx_toggles.toggles.testutils import override_waffle_flag
 
 from common.djangoapps.student.tests.factories import UserFactory
@@ -456,6 +458,25 @@ class TestImmediateEmail(ModuleStoreTestCase):
                 send_notifications([self.user.id], str(self.course.id), 'discussion',
                                    'new_discussion_post', context, 'http://test.url')
         assert mock_func.call_count == 1
+
+    @patch('edx_ace.ace.send')
+    def test_html_in_title_is_not_rendered(self, mock_func):
+        self.preference.email = True
+        self.preference.email_cadence = EmailCadence.IMMEDIATELY
+        self.preference.save()
+        context = {
+            'username': 'User',
+            'post_title': '<a href="http://evil">x</a>'
+        }
+        with override_waffle_flag(ENABLE_NOTIFICATIONS, True):
+            with override_waffle_flag(ENABLE_EMAIL_NOTIFICATIONS, True):
+                send_notifications([self.user.id], str(self.course.id), 'discussion',
+                                   'new_discussion_post', context, 'http://test.url')
+        html = render_to_string(
+            'notifications/edx_ace/immediate_email/email/body.html', mock_func.call_args[0][0].context
+        )
+        assert '&lt;a href=' in html
+        assert '<a href="http://evil"' not in html
 
     @patch('edx_ace.ace.send')
     def test_email_not_sent_when_cadence_is_not_immediate(self, mock_func):
