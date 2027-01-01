@@ -20,6 +20,7 @@ from eventtracking import tracker
 from opaque_keys.edx.keys import CourseKey
 from six.moves.urllib.parse import urljoin
 
+from lms.djangoapps.discussion.rest_api.render import render_email_body
 from lms.djangoapps.discussion.toggles import ENABLE_DISCUSSIONS_MFE
 from lms.djangoapps.discussion.toggles_utils import reported_content_email_notification_enabled
 from openedx.core.djangoapps.discussions.url_helpers import get_discussions_mfe_url
@@ -97,7 +98,7 @@ def send_ace_message(context):  # lint-amnesty, pylint: disable=missing-function
                 _get_course_language(context['course_id']),
                 message_context
             )
-            log.info('Sending forum comment notification with context %s', message_context)
+            log.info('Sending forum comment notification with context %s', _without_body_html(message_context))
             if _is_first_comment(context['comment_id'], context['thread_id']):
                 limit_to_channels = None
             else:
@@ -117,7 +118,7 @@ def send_ace_message(context):  # lint-amnesty, pylint: disable=missing-function
                 _get_course_language(context['course_id']),
                 message_context
             )
-            log.info('Sending forum comment notification with context %s', message_context)
+            log.info('Sending forum comment notification with context %s', _without_body_html(message_context))
             ace.send(message, limit_to_channels=[ChannelType.PUSH])
             _track_notification_sent(message, context)
 
@@ -248,6 +249,10 @@ def _get_course_language(course_id):
     return language
 
 
+def _without_body_html(message_context):
+    return {key: value for key, value in message_context.items() if key != 'comment_body_html'}
+
+
 def _build_message_context(context, notification_type='forum_comment'):  # lint-amnesty, pylint: disable=missing-function-docstring
     message_context = get_base_template_context(context['site'])
     message_context.update(context)
@@ -262,6 +267,7 @@ def _build_message_context(context, notification_type='forum_comment'):  # lint-
         'thread_username': thread_author.username,
         'comment_username': comment_author.username,
         'post_link': post_link,
+        'comment_body_html': render_email_body(context.get('comment_body'), context.get('comment_body_text')),
         'push_notification_extra_context': {
             'course_id': str(context['course_id']),
             'parent_id': str(context['comment_parent_id']),

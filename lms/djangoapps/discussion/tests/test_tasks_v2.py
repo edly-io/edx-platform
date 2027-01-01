@@ -8,6 +8,8 @@ from unittest import mock
 
 import ddt
 from django.contrib.sites.models import Site
+from django.template.loader import render_to_string
+from django.test import RequestFactory
 from edx_ace.channel import ChannelType, get_channel_for_message
 from edx_ace.recipient import Recipient
 from edx_ace.renderers import EmailRenderer
@@ -22,6 +24,7 @@ from common.djangoapps.student.tests.factories import (
     CourseEnrollmentFactory,
     UserFactory,
 )
+from lms.djangoapps.discussion.rest_api.render import render_email_body
 from lms.djangoapps.discussion.signals.handlers import (
     ENABLE_FORUM_NOTIFICATIONS_FOR_SITE_KEY,
 )
@@ -313,6 +316,7 @@ class TaskTestCase(
                         "comment_author_id": self.comment_author.id,
                         "comment_body": comment["body"],
                         "comment_body_text": comment.body_text,
+                        "comment_body_html": render_email_body(comment["body"], comment.body_text),
                         "comment_created_at": ONE_HOUR_AGO,
                         "comment_id": comment["id"],
                         "comment_parent_id": comment["parent_id"],
@@ -348,6 +352,31 @@ class TaskTestCase(
 
             else:
                 assert not self.mock_ace_send.called
+
+    def _render_response_email_body(self, comment_body_html):
+        request = RequestFactory().get("/")
+        request.site = Site.objects.get_current()
+        request.user = self.thread_author
+        return render_to_string(
+            "discussion/edx_ace/responsenotification/email/body.html",
+            {"comment_body_html": comment_body_html, "message": mock.MagicMock()},
+            request=request,
+        )
+
+    def test_email_renders_sanitised_comment_body(self):
+        body = (
+            '<p><strong>Hi</strong></p><style>x</style>'
+            '<a href="https://evil.example">click</a><img src=x onerror=alert(1)>'
+        )
+        html = self._render_response_email_body(render_email_body(body, ""))
+        for wanted in ("<strong>Hi</strong>", 'href="https://evil.example"', "click</a> (https://evil.example)"):
+            assert wanted in html
+        for unwanted in ("<style>x", '<img src="x"', "onerror"):
+            assert unwanted not in html
+
+    def test_email_escapes_unsanitised_comment_body_html(self):
+        html = self._render_response_email_body("<b>x</b>")
+        assert "&lt;b&gt;x&lt;/b&gt;" in html
 
     def _assert_rendered_email(
         self, message, comment
